@@ -1,4 +1,4 @@
-﻿# Nuestro pequeño mundo
+# Nuestro pequeño mundo
 
 Una aventura local para explorar una casa, guardar recuerdos y reunirlos en un diario. El proyecto usa React, Phaser 4, TypeScript, Vite y Zustand. Los datos se guardan en el almacenamiento local del navegador; no se envían a un servidor.
 

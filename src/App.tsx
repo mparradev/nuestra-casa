@@ -1,104 +1,25 @@
-import { useRef, useState } from 'react';
-import { IRefPhaserGame, PhaserGame } from './PhaserGame';
-import { MainMenu } from './game/scenes/MainMenu';
-
-function App()
-{
-    // The sprite can only be moved in the MainMenu Scene
-    const [canMoveSprite, setCanMoveSprite] = useState(true);
-
-    //  References to the PhaserGame component (game and scene are exposed)
-    const phaserRef = useRef<IRefPhaserGame | null>(null);
-    const [spritePosition, setSpritePosition] = useState({ x: 0, y: 0 });
-
-    const changeScene = () => {
-
-        if(phaserRef.current)
-        {     
-            const scene = phaserRef.current.scene as MainMenu;
-            
-            if (scene)
-            {
-                scene.changeScene();
-            }
-        }
-    }
-
-    const moveSprite = () => {
-
-        if(phaserRef.current)
-        {
-
-            const scene = phaserRef.current.scene as MainMenu;
-
-            if (scene && scene.scene.key === 'MainMenu')
-            {
-                // Get the update logo position
-                scene.moveLogo(({ x, y }) => {
-
-                    setSpritePosition({ x, y });
-
-                });
-            }
-        }
-
-    }
-
-    const addSprite = () => {
-
-        if (phaserRef.current)
-        {
-            const scene = phaserRef.current.scene;
-
-            if (scene)
-            {
-                // Add more stars
-                const x = Phaser.Math.Between(64, scene.scale.width - 64);
-                const y = Phaser.Math.Between(64, scene.scale.height - 64);
-    
-                //  `add.sprite` is a Phaser GameObjectFactory method and it returns a Sprite Game Object instance
-                const star = scene.add.sprite(x, y, 'star');
-    
-                //  ... which you can then act upon. Here we create a Phaser Tween to fade the star sprite in and out.
-                //  You could, of course, do this from within the Phaser Scene code, but this is just an example
-                //  showing that Phaser objects and systems can be acted upon from outside of Phaser itself.
-                scene.add.tween({
-                    targets: star,
-                    duration: 500 + Math.random() * 1000,
-                    alpha: 0,
-                    yoyo: true,
-                    repeat: -1
-                });
-            }
-        }
-    }
-
-    // Event emitted from the PhaserGame component
-    const currentScene = (scene: Phaser.Scene) => {
-
-        setCanMoveSprite(scene.scene.key !== 'MainMenu');
-        
-    }
-
-    return (
-        <div id="app">
-            <PhaserGame ref={phaserRef} currentActiveScene={currentScene} />
-            <div>
-                <div>
-                    <button className="button" onClick={changeScene}>Change Scene</button>
-                </div>
-                <div>
-                    <button disabled={canMoveSprite} className="button" onClick={moveSprite}>Toggle Movement</button>
-                </div>
-                <div className="spritePosition">Sprite Position:
-                    <pre>{`{\n  x: ${spritePosition.x}\n  y: ${spritePosition.y}\n}`}</pre>
-                </div>
-                <div>
-                    <button className="button" onClick={addSprite}>Add New Sprite</button>
-                </div>
-            </div>
-        </div>
-    )
+import { useEffect, useRef, useState } from 'react';
+import { PhaserGame } from './PhaserGame';
+import { EventBus } from './game/EventBus';
+import { input } from './game/input';
+import { activities, rooms, personalization as text } from './data/content';
+import { useGame } from './stores/gameStore';
+import { FinalPage } from './components/diary/FinalPage';
+import './styles/app.css';
+type Modal = 'intro'|'pause'|'inventory'|'diary'|'settings'|string|null;
+function App(){
+ const state=useGame(); const [modal,setModal]=useState<Modal>(null);const [near,setNear]=useState('');const [value,setValue]=useState('');const [message,setMessage]=useState('');const [hint,setHint]=useState(false);const [page,setPage]=useState(0);const [introCount,setIntroCount]=useState(0);const dialog=useRef<HTMLDivElement>(null);
+ const activity=activities.find(a=>a.id===modal);const required=activities.filter(a=>a.required);const completed=required.filter(a=>state.answers[a.id]).length;
+ useEffect(()=>{const open=(id:string)=>{input.clear();setModal(id==='diary'?'diary':id);setValue(useGame.getState().answers[id]||'');setHint(false)};const notice=(s:string)=>{setMessage(s);setTimeout(()=>setMessage(''),3500)};EventBus.on('open',open);EventBus.on('near',setNear);EventBus.on('notice',notice);return()=>{EventBus.off('open',open);EventBus.off('near',setNear);EventBus.off('notice',notice)}},[]);
+ useEffect(()=>{input.locked=!!modal;input.clear();if(modal)dialog.current?.focus();},[modal]);
+ useEffect(()=>{if(modal!=='intro'||introCount>=text.intro.length)return;const timer=setTimeout(()=>setIntroCount(n=>n+1),18);return()=>clearTimeout(timer)},[modal,introCount]);
+ useEffect(()=>{const fn=(e:KeyboardEvent)=>{if(e.key==='Escape'&&state.started){e.preventDefault();setModal(m=>m?null:'pause')}};window.addEventListener('keydown',fn);return()=>window.removeEventListener('keydown',fn)},[state.started]);
+ const start=()=>{state.reset();useGame.getState().start();setIntroCount(0);setModal('intro')};
+ const save=()=>{if(!activity)return;const v=activity.type==='letter'?'Encontrada':value.trim();if(!v){setMessage('Escribe algo antes de guardar.');return}if((activity.type==='puzzle'||activity.type==='multiple-choice')&&v.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')!==activity.answer){setMessage('Todavia no es la respuesta. Puedes intentarlo otra vez.');return}state.save(activity.id,v);setMessage('');if(activity.id==='llave-buzon'){setModal('key-found')}else setModal(null)};
+ const diaryPages=rooms.filter(r=>activities.some(a=>a.room===r.id&&state.answers[a.id]));
+ const touch=(key:'left'|'right'|'jump'|'interact')=>({onPointerDown:(e:React.PointerEvent<HTMLButtonElement>)=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);input[key]=true},onPointerUp:()=>{input[key]=false},onPointerCancel:()=>{input[key]=false},onLostPointerCapture:()=>{input[key]=false}});
+ return <main className={state.started?'app playing':'app'}>{!state.started?<section className="menu"><div className="sky"><span className="cloud c1">☁</span><span className="cloud c2">☁</span><div className="house"><div className="roof"/><div className="housebody"><i/><i/><b/></div></div><div className="garden">✿　✿　✿　✿　✿　✿　✿</div></div><div className="menu-copy"><p className="eyebrow">UN JUEGO PARA GUARDAR CERCA</p><h1>{text.title}</h1><p className="subtitle">{text.subtitle}</p><button className="primary" onClick={start}>▶　Comenzar aventura</button>{state.startedAt&&<button onClick={()=>useGame.setState({started:true})}>Continuar aventura</button>}<div className="menu-links"><button onClick={()=>setModal('settings')}>⚙ Configuracion</button><button onClick={state.toggleSound}>{state.sound?'♫ Sonido activado':'♫ Sonido desactivado'}</button></div><p className="footnote">Hecho de pequenos momentos y mucho carino ♥</p></div></section>:<><div className="game-wrap"><PhaserGame/><div className="hud"><div><span className="hud-label">ESTAS EN</span><strong>{rooms.find(r=>r.id===state.room)?.name}</strong></div><div className="progress"><span>♥ {completed} / {required.length}</span><small>RECUERDOS</small></div><button onClick={()=>setModal('inventory')} aria-label="Inventario">▣</button><button onClick={()=>setModal('pause')} aria-label="Pausa">Ⅱ</button><button onClick={state.toggleSound} aria-label="Activar o desactivar sonido">{state.sound?'♫':'♩'}</button></div>{near&&<div className="near">✦ {near} <small>· E o ✦ para interactuar</small></div>}{message&&<div className="toast">{message}</div>}<div className="controls"><div className="directions"><button {...touch('left')} aria-label="Caminar a la izquierda">◀</button><button {...touch('right')} aria-label="Caminar a la derecha">▶</button></div><div className="actions"><button {...touch('interact')} aria-label="Interactuar">✦<small>mirar</small></button><button {...touch('jump')} aria-label="Saltar">▲<small>saltar</small></button></div></div><div className="desktop-help">A / D caminar　 ·　 ESPACIO saltar　 ·　 E interactuar</div></div></>}
+ {modal&&<div className="overlay" onClick={()=>{if(modal==='intro')setIntroCount(text.intro.length)}}><div className={'dialog '+(modal==='diary'?'diary':'')} role="dialog" aria-modal="true" tabIndex={-1} ref={dialog} onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setModal(null)} aria-label="Cerrar">×</button>{modal==='intro'?<><p className="eyebrow">UNA CARTA PARA TI</p><h2>Bienvenida a casa</h2><p className="dialog-text" onClick={()=>setIntroCount(text.intro.length)}>{text.intro.slice(0,introCount)}</p><button className="primary" onClick={()=>introCount<text.intro.length?setIntroCount(text.intro.length):setModal(null)}>{introCount<text.intro.length?'Mostrar todo':'Empezar a explorar'} →</button></>:modal==='cat-note'?<><p className="eyebrow">UN NUEVO AMIGO</p><h2>Una nota del gatito</h2><p className="dialog-text">Miau... La llave esta en el buzon. Para abrirlo, tendras que responder una pregunta especial.</p><button className="primary" onClick={()=>{state.save('pista-gato','Encontrada');setModal(null)}}>Guardar la pista</button></>:modal==='key-found'?<><p className="eyebrow">UN PEQUENO TESORO</p><h2>Encontraste la llave</h2><p className="dialog-text">Era una galleta! Ahora puedes abrir la puerta de la casa. El gatito ira contigo.</p><button className="primary" onClick={()=>setModal(null)}>Ir a la casa</button></>:modal==='settings'?<><p className="eyebrow">A TU MANERA</p><h2>Configuracion</h2><button onClick={state.toggleSound}>{state.sound?'♫ Sonido activado':'♫ Sonido desactivado'}</button><p>El progreso se guarda en este dispositivo.</p></>:modal==='pause'?<><p className="eyebrow">TOMATE TU TIEMPO</p><h2>Aventura en pausa</h2><button className="primary" onClick={()=>setModal(null)}>Seguir explorando</button><button onClick={()=>setModal('inventory')}>Ver recuerdos</button><button onClick={()=>{if(window.confirm('¿Seguro que quieres borrar todos tus recuerdos y empezar de nuevo?')){state.reset();setModal(null)}}}>Reiniciar aventura</button></>:modal==='inventory'?<><p className="eyebrow">PEQUENOS TESOROS</p><h2>Mis recuerdos</h2>{state.discovered.length?state.discovered.map(id=><p className="inventory-item" key={id}>♥　{id==='pista-gato'?'Nota del gatito':id==='llave-buzon'?'Llave de la casa':activities.find(a=>a.id===id)?.title}</p>):<p>Aun no has guardado ningun recuerdo. ¡Explora la casa!</p>}<button onClick={()=>setModal(null)}>Volver a explorar</button></>:modal==='diary'?<><p className="eyebrow">UN PEDACITO DE NUESTRA HISTORIA</p>{page<=diaryPages.length&&<h2>{page===0?text.diary:diaryPages[page-1]?.chapter}</h2>}{page===diaryPages.length+1?<FinalPage/>:page===0?<><p>{text.partner} · {new Date().toLocaleDateString('es')}</p><p>{text.final}</p></>:<div>{activities.filter(a=>a.room===diaryPages[page-1]?.id&&state.answers[a.id]).map(a=><article key={a.id}><h3>{a.question}</h3><p>{state.answers[a.id]}</p></article>)}</div>}<div className="diary-nav"><button disabled={page===0} onClick={()=>setPage(page-1)}>← Anterior</button><span>{page+1} / {diaryPages.length+2}</span><button disabled={page===diaryPages.length+1} onClick={()=>setPage(page+1)}>Siguiente →</button></div><button onClick={()=>window.print()}>Imprimir o guardar como PDF</button><div className="print-only"><h1>{text.diary}</h1><p>{text.final}</p>{diaryPages.map(r=><section key={r.id}><h2>{r.chapter}</h2>{activities.filter(a=>a.room===r.id&&state.answers[a.id]).map(a=><article key={a.id}><h3>{a.question}</h3><p>{state.answers[a.id]}</p></article>)}</section>)}<FinalPage/></div></>:activity?<><p className="eyebrow">UN RINCON PARA RECORDAR</p><div className="object-icon">✿</div><h2>{activity.title}</h2><p className="dialog-text">{activity.question}</p>{activity.type==='multiple-choice'?<fieldset className="choices"><legend>Elige una respuesta</legend>{activity.options?.map(option=><label key={option}><input type="radio" name="answer" checked={value===(option==='Una galleta'?'galleta':option)} onChange={()=>{setValue(option==='Una galleta'?'galleta':option);setMessage('')}} /> {option}</label>)}</fieldset>:activity.type!=='letter'&&<label>Tu respuesta<textarea value={value} onChange={e=>setValue(e.target.value)} placeholder="Escribe aqui con calma…" rows={4}/></label>}{activity.type==='puzzle'&&<><button className="text-button" onClick={()=>setHint(true)}>¿Necesitas una pista?</button>{hint&&<p>{activity.hint}</p>}</>}{message&&<p className="error">{message}</p>}<button className="primary" onClick={save}>{activity.type==='letter'?'Guardar carta':'Guardar recuerdo'} ♥</button><button onClick={()=>{setMessage('');setModal(null)}}>Volver</button></>:null}</div></div>}
+ </main>
 }
-
-export default App
+export default App;
